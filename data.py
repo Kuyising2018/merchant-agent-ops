@@ -160,8 +160,8 @@ def reset_prices():
 
 # ---------- 只读工具 ----------
 
-def get_store_metrics() -> dict:
-    """近 7 天店铺核心指标。"""
+def get_store_metrics(days=None) -> dict:
+    """近 7 天店铺核心指标（days 为模型常传的可选参数，演示数据固定 7 天）。"""
     conn = _conn()
     try:
         rows = conn.execute(
@@ -172,8 +172,8 @@ def get_store_metrics() -> dict:
     return {"store": STORE, "metrics_7d": [dict(r) for r in rows]}
 
 
-def get_products() -> dict:
-    """商品列表（价格/库存/销量/评分）。"""
+def get_products(days=None) -> dict:
+    """商品列表（价格/库存/销量/评分）；days 为兼容模型的可选参数。"""
     conn = _conn()
     try:
         rows = conn.execute("SELECT * FROM products ORDER BY id").fetchall()
@@ -188,8 +188,8 @@ def get_products() -> dict:
     return {"products": out}
 
 
-def get_reviews() -> dict:
-    """近期买家评价。"""
+def get_reviews(days=None) -> dict:
+    """近期买家评价；days 为兼容模型的可选参数。"""
     conn = _conn()
     try:
         rows = conn.execute("SELECT product,rating,content FROM reviews ORDER BY id").fetchall()
@@ -198,8 +198,8 @@ def get_reviews() -> dict:
     return {"reviews": [dict(r) for r in rows]}
 
 
-def get_ads_data() -> dict:
-    """各投放渠道近 7 天花费、成交与 ROI。"""
+def get_ads_data(days=None) -> dict:
+    """各投放渠道近 7 天花费、成交与 ROI；days 为兼容模型的可选参数。"""
     conn = _conn()
     try:
         rows = conn.execute("SELECT channel,spend_7d,gmv_7d,roi FROM ads ORDER BY roi DESC").fetchall()

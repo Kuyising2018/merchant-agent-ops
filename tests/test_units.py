@@ -59,6 +59,14 @@ class ToolValidationTest(unittest.TestCase):
         self.assertIsNone(args)
         self.assertIn("不支持的参数", err)
 
+    def test_optional_days_param(self):
+        self.assertEqual(agents.validate_tool_args("get_ads_data", {"days": 7}), ({"days": 7}, None))
+        for bad in ("7", 7.5, True, 0, 31):
+            with self.subTest(days=bad):
+                args, err = agents.validate_tool_args("get_ads_data", {"days": bad})
+                self.assertIsNone(args)
+                self.assertIsNotNone(err)
+
     def test_change_price_valid(self):
         args, err = agents.validate_tool_args(
             "change_price", {"product_id": "p1", "new_price": 49, "reason": "测试"}
@@ -370,9 +378,49 @@ class ToolLoopMockTest(BaseCase):
         self.assertEqual(calls["n"], 2)
         self.assertIn("error", calls["tool_content"])
         self.assertIn("不支持的参数", calls["tool_content"]["error"])
+        # 没有任何成功的工具结果，模型基于错误的总结不可信 → 回退规则取数
+        self.assertEqual(result["source"], "rules")
+        self.assertTrue(result["degraded"])
+        self.assertIn("信息流", result["summary"])
+        self.assertTrue(any(e["type"] == "tool_loop_fallback" for e in events))
+        tool_results = [e for e in events if e["type"] == "tool_result"]
+        self.assertFalse(tool_results[0]["ok"])
+        self.assertTrue(any(e["ok"] for e in tool_results[1:] if "ok" in e))
+
+    def test_tool_loop_accepts_optional_days_argument(self):
+        """回归：qwen2.5:3b 实测会给无参工具自动补 {"days": 7}，不能因此判非法。"""
+        calls = {"n": 0, "tool_content": None}
+
+        def fake_raw_chat(messages, stats=None, tools=None, max_tokens=None, temperature=0.2):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                return {
+                    "role": "assistant",
+                    "content": "",
+                    "tool_calls": [
+                        {
+                            "id": "call_days",
+                            "type": "function",
+                            "function": {"name": "get_ads_data", "arguments": '{"days": 7}'},
+                        }
+                    ],
+                }, {}
+            calls["tool_content"] = json.loads(messages[-1]["content"])
+            return {"role": "assistant", "content": "1. 信息流 ROI 最低，建议下调预算。"}, {}
+
+        agents.raw_chat = fake_raw_chat
+        agents.SUBAGENT_LLM = True
+        agents._LLM_DOWN_UNTIL = 0.0
+        events = []
+        ctx = agents.RunContext("s_days", "看看投放", [], events.append)
+        result = agents._run_analysis("ads_analyst", {"agent": "ads_analyst", "instruction": "看 ROI"}, ctx)
+        self.assertEqual(calls["n"], 2)
+        self.assertIn("ads", calls["tool_content"])
         self.assertEqual(result["source"], "llm_tool_loop")
+        self.assertFalse(result["degraded"])
+        self.assertEqual(ctx.stats.tool_calls, 1)
         tool_result = next(e for e in events if e["type"] == "tool_result")
-        self.assertFalse(tool_result["ok"])
+        self.assertTrue(tool_result["ok"])
 
     def test_tool_loop_no_tool_calls_falls_back_to_rules(self):
         def fake_raw_chat(messages, stats=None, tools=None, max_tokens=None, temperature=0.2):

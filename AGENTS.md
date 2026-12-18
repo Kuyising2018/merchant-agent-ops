@@ -18,7 +18,7 @@ LLM_DISABLED=1 python3 server.py
 # 语法检查
 python3 -m py_compile server.py agents.py data.py persistence.py
 
-# 后端测试（26 个，unittest，不依赖 pytest/网络）
+# 后端测试（28 个，unittest，不依赖 pytest/网络）
 python3 -m unittest discover -s tests -v
 
 # 离线评测集（16 条）
@@ -66,7 +66,7 @@ curl -s http://127.0.0.1:8765/api/sessions
 2. **SSE 事件契约**：事件类型（`user_message`、`session`、`notice`、`supervisor_start`、`plan`、`agent_start`、`agent_thinking`、`tool_loop_fallback`、`tool_call`、`tool_result`、`approval_required`、`agent_approved`、`action_rejected`、`agent_done`、`supervisor_synthesis_start`、`final_start`、`final_delta`、`final`、`cancelled`、`done`、`error`）是前后端约定，每个事件落库时还会被 `persistence.append_event` 加上会话内递增 `seq` 并作为 SSE `id:` 下发。新增/改名必须同时改 `agents.py`、`static/index.html` 的 `onEvent` 和 `README.md`。
 3. **事件处理必须幂等**：前端的 `onEvent` 同时用于实时流和断线/刷新后的回放，`processEvent` 通过 `seq <= lastSeq` 去重；不要写依赖「只触发一次」的副作用。
 4. **并发安全**：子 Agent 在线程池里并发执行；同一轮多个 tool_calls 也并发执行。`server.py` 的 `emit` 已加写锁；`persistence.append_event` 用模块级 `_WRITE_LOCK` 保证 seq 连续；SQLite 连接每次独立创建。新增共享状态必须显式加锁。
-5. **Function Calling 协议细节**：回填 `role=tool` 消息必须带对应 `tool_call_id` 且顺序与 `tool_calls` 一致；工具参数必须先经 `validate_tool_args` 校验；不在 `AGENTS[agent]["tools"]` 白名单内的工具直接拒绝；模型首轮不调用工具或出错要回退规则并 emit `tool_loop_fallback`。
+5. **Function Calling 协议细节**：回填 `role=tool` 消息必须带对应 `tool_call_id` 且顺序与 `tool_calls` 一致；工具参数必须先经 `validate_tool_args` 校验；不在 `AGENTS[agent]["tools"]` 白名单内的工具直接拒绝；模型首轮不调用工具、出错、或**没有任何一次成功工具结果**时要回退规则并 emit `tool_loop_fallback`（不能信任模型在无数据时的总结）。只读工具的 schema 保留可选 `days` 参数（1~30），因为 `qwen2.5:3b` 会给无参工具自动补 `{"days": 7}`。
 6. **LLM 失败必须降级不崩溃**：所有 LLM 调用走 `llm_or_none` / `stream_llm` / `raw_chat` 并在外层兜底；失败会触发 `_mark_down()` 熔断（90 秒内不再尝试）。规则兜底文案在 `_fallback_summary` 和 `_rule_plan`。
 7. **Python 3.9 + 标准库**：本机是 Python 3.9.6。不要用 `X | Y` 类型注解、`match` 语句、`tomllib` 等 3.10+ 特性；不要引入 pip 依赖，除非同时更新本文件、README 并说明理由。
 8. **前端安全**：Markdown 渲染必须保持「先转义 HTML 再做有限 Markdown 转换」，禁止直接 `innerHTML = 模型原文` 或引入 `marked` 后不消毒。
@@ -85,7 +85,7 @@ curl -s http://127.0.0.1:8765/api/sessions
 - 审批阻塞的是执行 Agent 的线程（`event.wait`），SSE 连接保持打开直到审批返回或超时；不要改成轮询。
 - `_LLM_DOWN_UNTIL` 是模块级全局变量；单元测试里通过 `agents._mark_down(10**9)` 禁用真实模型，`setUp/tearDown` 注意恢复。`LLM_DISABLED=1` 只在 `server.py` 启动路径里触发 `agents._mark_down()`，直接 `import agents` 的脚本不会自动禁用 LLM。
 - `data.configure(db_path)` 会切换全局 `DB_PATH` 并初始化 schema；`persistence` 每次操作前都会 `_init()` 确保表存在。
-- 0.5b 小模型对 tools 提示不稳定，经常不返回 `tool_calls` 而走 `tool_loop_fallback`；真实 Function Calling 用 mock 模型在 `tests/test_units.py` 验证协议行为。
+- 0.5b 小模型对 tools 提示不稳定，经常不返回 `tool_calls` 而走 `tool_loop_fallback`；`qwen2.5:3b` 实测可发起 tool_call 并基于工具结果总结（加载后单轮循环约 20 秒）。日常协议测试用 mock 模型避免依赖真实 LLM。
 - 前端 `onEvent("done")` 会刷新会话/状态；如果改了事件字段，记得回放路径（`loadSession` / `resumeLoop`）也能正确处理。
 - 测试终止残留进程：后台服务用 `nohup python3 server.py > /tmp/merchant-ops-agent.log 2>&1 &` 启动，端口 8765 被占用时先确认是不是本项目的旧进程。
 - Ollama 首次加载模型很慢（3b 约 3 分钟），超时先看 `docker logs reactive_resume-ollama-1`。

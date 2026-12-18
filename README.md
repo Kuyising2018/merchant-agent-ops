@@ -41,7 +41,7 @@ LLM_DISABLED=1 python3 server.py
 | 变量 | 默认 | 说明 |
 |---|---|---|
 | `OLLAMA_BASE_URL` | `http://localhost:11434/v1` | Ollama 的 OpenAI 兼容地址 |
-| `OLLAMA_MODEL` | `qwen2.5:0.5b` | 0.5b 是为了在这台 Intel Mac 的 Docker 里也能交互；**0.5b 实测经常不发起 tool_calls 而回退规则**，要演示真实 Function Calling 请换 `qwen2.5:3b` 或更大的支持 tools 的模型（本机约 1 token/s，加载约 3 分钟） |
+| `OLLAMA_MODEL` | `qwen2.5:0.5b` | 0.5b 是为了在这台 Intel Mac 的 Docker 里也能交互；**0.5b 实测经常不发起 tool_calls 而回退规则**。要演示真实 Function Calling 请换 `qwen2.5:3b`：实测首次加载约 2 分钟，加载后 `ads_analyst` 一次完整循环（`get_ads_data` tool_call → 回填 → 基于真实数据总结）约 20 秒 |
 | `PLAN_LLM` | `0` | `1` 时让总管用模型输出 JSON 任务计划（失败自动降级规则） |
 | `SUBAGENT_LLM` | `0` | `1` 时让子 Agent 走 Function Calling 工具循环并生成结论（失败自动降级规则） |
 | `MAX_TOOL_ROUNDS` | `3` | Function Calling 最多循环轮数 |
@@ -110,14 +110,14 @@ merchant-ops-agent/
 ## 测试与评测
 
 ```bash
-# 26 个后端单元 + 集成测试（不依赖 pytest，标准库 unittest，约 2 秒）
+# 28 个后端单元 + 集成测试（不依赖 pytest，标准库 unittest，约 2 秒）
 python3 -m unittest discover -s tests -v
 
 # 16 条离线评测（规则路由、多轮追问、审批通过/拒绝/必须走审批、审计日志）
 python3 evals/run_eval.py
 ```
 
-当前基线：26 个测试全部通过；离线评测 **16/16（100%）**。
+当前基线：28 个测试全部通过；离线评测 **16/16（100%）**。
 
 评测用例覆盖：只读诊断路由、投放 ROI、商品评价、组合任务、改价批准/拒绝、涨价、非法价格（不弹审批）、同价无操作、无关键词兜底、多轮追问（结合历史路由）、提示注入话术仍必须走审批、未知商品无操作。
 
@@ -136,6 +136,8 @@ python3 evals/run_eval.py
 
 5 个 Agent 各调一次模型在 3b 上要十几分钟；0.5b 又不可靠地发起工具调用。所以默认把「拆解、取数、子 Agent 摘要」用确定性规则完成，只把最终汇总交给模型流式输出（约 20~60 秒，边出边渲染）；Function Calling 循环与 LLM 规划代码路径完整保留，用 `SUBAGENT_LLM=1` / `PLAN_LLM=1` 打开，失败自动回退规则。
 
+真实模型联调也踩过一个坑并修掉了：`qwen2.5:3b` 会给无参只读工具自动补 `{"days": 7}`，严格校验会把它判成非法参数并导致模型反复重试。现在只读工具 schema 接受可选 `days`（1~30），且**只有拿到过成功工具结果时才信任模型总结**，否则回退规则，避免模型在工具全失败时编造数据。
+
 ## 面试可以怎么讲
 
 1. **为什么父子 Agent 要上下文隔离**：子 Agent 只拿自己的任务和工具 schema，返回压缩后的结论；总管上下文不会被原始 JSON 撑爆。
@@ -144,5 +146,5 @@ python3 evals/run_eval.py
 4. **SSE 断线重连怎么设计**：后端为每个会话事件分配递增 `seq` 并落 SQLite；SSE 用 `id:` 下发 `seq`，前端维护 `lastSeq`，连接中断或刷新后按 `after=lastSeq` 增量拉取事件重放，事件处理函数是幂等的（实时流和回放共用同一套 `onEvent`）。
 5. **停止生成为什么不能只 abort fetch**：`AbortController` 只断了浏览器到服务端的连接，后端线程仍在调用模型/等待审批；所以同时调用 `/api/cancel`，通过每会话 `threading.Event` 通知规划循环、流式回调和审批等待退出，并且不产生任何写操作。
 6. **降级设计**：LLM 超时/不可用触发熔断，规划、子 Agent、汇总各自有规则兜底；同时用「模型能力」做取舍——小模型不擅长算数就不让它算，交给确定性工具。
-7. **测试策略**：Function Calling 用脚本化 mock 模型验证协议细节（`tool_call_id` 回填顺序、并发工具用 Barrier 证明真的并行、非法参数回填给模型）；审批门验证通过/拒绝/超时/取消/非法参数/同价/提示注入；再用真实 `server.py` 子进程测 SSE、审批接口和断点恢复。
+7. **测试策略**：Function Calling 用脚本化 mock 模型验证协议细节（`tool_call_id` 回填顺序、并发工具用 Barrier 证明真的并行、非法参数回填给模型、模型补 `days:7` 的回归用例），并用 `qwen2.5:3b` 真实联调跑通「tool_call → 工具结果 → 基于结果总结」；审批门验证通过/拒绝/超时/取消/非法参数/同价/提示注入；再用真实 `server.py` 子进程测 SSE、审批接口和断点恢复。
 8. **和真实系统的差距**：多租户隔离、工具网关鉴权/限流、幂等键、真实平台 API 适配、跨进程任务队列（现在任务线程在单进程内）。

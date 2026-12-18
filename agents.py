@@ -275,13 +275,20 @@ TOOL_FUNCS = {
     "change_price": data.change_price,
 }
 
+_OPT_DAYS = {
+    "type": "integer",
+    "minimum": 1,
+    "maximum": 30,
+    "description": "可选：最近 N 天，默认 7（演示数据固定为近 7 天）",
+}
+
 TOOL_SCHEMAS = {
     "get_store_metrics": {
         "type": "function",
         "function": {
             "name": "get_store_metrics",
             "description": "获取店铺近 7 天核心指标：访客数、订单数、转化率(%)、GMV(元)",
-            "parameters": {"type": "object", "properties": {}, "required": []},
+            "parameters": {"type": "object", "properties": {"days": _OPT_DAYS}, "required": []},
         },
     },
     "get_products": {
@@ -289,7 +296,7 @@ TOOL_SCHEMAS = {
         "function": {
             "name": "get_products",
             "description": "获取商品列表：价格、库存、评分、7 天销量、备注",
-            "parameters": {"type": "object", "properties": {}, "required": []},
+            "parameters": {"type": "object", "properties": {"days": _OPT_DAYS}, "required": []},
         },
     },
     "get_reviews": {
@@ -297,7 +304,7 @@ TOOL_SCHEMAS = {
         "function": {
             "name": "get_reviews",
             "description": "获取近期买家评价（商品名、星级 1-5、内容）",
-            "parameters": {"type": "object", "properties": {}, "required": []},
+            "parameters": {"type": "object", "properties": {"days": _OPT_DAYS}, "required": []},
         },
     },
     "get_ads_data": {
@@ -305,7 +312,7 @@ TOOL_SCHEMAS = {
         "function": {
             "name": "get_ads_data",
             "description": "获取各投放渠道近 7 天花费、成交与 ROI",
-            "parameters": {"type": "object", "properties": {}, "required": []},
+            "parameters": {"type": "object", "properties": {"days": _OPT_DAYS}, "required": []},
         },
     },
     "change_price": {
@@ -355,8 +362,12 @@ def validate_tool_args(tool, args):
                 return None, "参数 %s 必须是字符串" % key
             if "enum" in spec and value not in spec["enum"]:
                 return None, "参数 %s 只能取 %s" % (key, "/".join(spec["enum"]))
-        elif typ == "number":
-            if isinstance(value, bool) or not isinstance(value, (int, float)):
+        elif typ in ("number", "integer"):
+            if isinstance(value, bool):
+                return None, "参数 %s 必须是数字" % key
+            if typ == "integer" and not isinstance(value, int):
+                return None, "参数 %s 必须是整数" % key
+            if typ == "number" and not isinstance(value, (int, float)):
                 return None, "参数 %s 必须是数字" % key
             if "minimum" in spec and value < spec["minimum"]:
                 return None, "参数 %s 不能小于 %s" % (key, spec["minimum"])
@@ -591,9 +602,10 @@ def _run_tool_loop(agent_key, task, ctx, title):
         tcs = msg.get("tool_calls") or []
         content = (msg.get("content") or "").strip()
         if not tcs:
-            if used > 0 and content:
+            # 只有拿到过至少一次成功的工具结果，才信任模型基于结果的总结；否则交回规则兜底
+            if collected and content:
                 return content, collected
-            return None  # 第一轮就不调用工具 → 交给规则兜底
+            return None
         messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": tcs})
         # 1) 先逐个解析并校验参数；非法调用直接构造错误结果回填给模型
         prepared = []
@@ -670,7 +682,7 @@ def _run_tool_loop(agent_key, task, ctx, title):
     messages.append({"role": "user", "content": "请基于已获取的工具结果直接给出简短结论，不要再调用工具。"})
     msg, _usage = raw_chat(messages, stats=ctx.stats, max_tokens=300, temperature=0.1)
     content = (msg.get("content") or "").strip()
-    if used > 0 and content:
+    if collected and content:
         return content, collected
     return None
 
