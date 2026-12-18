@@ -2,6 +2,8 @@
 
 零第三方依赖（Python 3 标准库 + 原生 HTML/JS + SQLite），用本地 Ollama 跑通「**总管拆任务 → 子 Agent 并发取数/Function Calling → 写操作人工审批 → 总管流式汇总**」的完整链路。
 
+在线 Demo（Render 免费实例，规则降级模式，无模型；闲置约 15 分钟后首次访问可能需要等约 50 秒冷启动）：<https://merchant-agent-ops.onrender.com>
+
 架构思路参考了两个开源项目（只借鉴模式，不引入代码或依赖）：
 
 - **DeerFlow**：Supervisor 拆解任务、子 Agent 上下文隔离并发执行、事件流实时回传前端
