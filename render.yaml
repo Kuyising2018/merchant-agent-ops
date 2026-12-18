@@ -12,5 +12,3 @@ services:
         value: "1"
       - key: MOPS_DB
         value: /tmp/merchant_ops.db
-      - key: PYTHON_VERSION
-        value: 3.9.6
