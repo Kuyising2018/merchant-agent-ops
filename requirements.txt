@@ -1,0 +1,2 @@
+# 本项目零第三方依赖（Python 3 标准库 + SQLite + 原生 JS），无需安装任何包。
+# 保留此文件是为了兼容 Render 默认的 Build Command: pip install -r requirements.txt
