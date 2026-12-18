@@ -1,0 +1,602 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>商家运营 Agent · 父子协作 Demo</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --panel: #121a31;
+    --panel-2: #18223e;
+    --line: #24304f;
+    --text: #e6ecff;
+    --muted: #8a97b8;
+    --accent: #5b8cff;
+    --accent-2: #39d0b4;
+    --warn: #ffb347;
+    --danger: #ff6b7a;
+    --ok: #39d98a;
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif;
+    background: radial-gradient(1200px 600px at 80% -10%, #1b2a55 0%, var(--bg) 55%);
+    color: var(--text);
+    display: flex;
+    flex-direction: column;
+  }
+  header {
+    display: flex; align-items: center; gap: 14px;
+    padding: 14px 22px;
+    border-bottom: 1px solid var(--line);
+    background: rgba(11, 16, 32, 0.7);
+    backdrop-filter: blur(8px);
+  }
+  .logo {
+    width: 34px; height: 34px; border-radius: 10px;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    display: grid; place-items: center;
+    font-weight: 800; color: #0b1020; font-size: 16px;
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 700; }
+  header .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+  .health {
+    margin-left: auto; font-size: 12px; color: var(--muted);
+    display: flex; align-items: center; gap: 8px;
+    border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .dot.bad { background: var(--danger); }
+
+  main {
+    flex: 1; min-height: 0;
+    display: grid; grid-template-columns: 1.05fr 1fr;
+    gap: 16px; padding: 16px 22px 18px;
+  }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: rgba(18, 26, 49, 0.85);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  }
+  .panel-head {
+    padding: 12px 16px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted);
+  }
+  .panel-head b { color: var(--text); font-size: 14px; }
+  .panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
+
+  /* ---------- 对话区 ---------- */
+  .messages { display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: 92%; padding: 11px 14px; border-radius: 12px; font-size: 14px; line-height: 1.65; white-space: pre-wrap; word-break: break-word; }
+  .msg.user { align-self: flex-end; background: linear-gradient(135deg, #3461e0, #4f7dff); color: #fff; border-bottom-right-radius: 4px; }
+  .msg.bot { align-self: flex-start; background: var(--panel-2); border: 1px solid var(--line); border-bottom-left-radius: 4px; }
+  .msg.sys { align-self: center; background: transparent; color: var(--warn); font-size: 12px; padding: 4px 10px; border: 1px dashed #4a3c1f; border-radius: 999px; }
+  .msg.bot .tag { display: inline-block; font-size: 11px; color: var(--muted); margin-bottom: 6px; }
+
+  /* 审批卡片 */
+  .approval {
+    align-self: stretch; border: 1px solid #6b5520;
+    background: linear-gradient(180deg, #2a2412, #1c1b17);
+    border-radius: 12px; padding: 14px;
+  }
+  .approval h4 { margin: 0 0 6px; font-size: 14px; color: var(--warn); }
+  .approval p { margin: 4px 0; font-size: 13px; line-height: 1.6; color: #f1e8cf; }
+  .approval .reason { color: var(--muted); font-size: 12px; }
+  .approval .actions { display: flex; gap: 10px; margin-top: 12px; }
+  .approval button { cursor: pointer; border: none; border-radius: 9px; padding: 8px 16px; font-size: 13px; font-weight: 600; }
+  .approval .approve { background: var(--ok); color: #06210f; }
+  .approval .reject { background: transparent; color: var(--danger); border: 1px solid #6a3340; }
+  .approval button:disabled { opacity: 0.5; cursor: default; }
+  .approval .state { font-size: 13px; margin-top: 10px; font-weight: 600; }
+  .approval .state.approved { color: var(--ok); }
+  .approval .state.rejected { color: var(--danger); }
+  .approval .state.pending { color: var(--warn); }
+
+  .composer { border-top: 1px solid var(--line); padding: 12px; background: rgba(11, 16, 32, 0.55); }
+  .presets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .chip {
+    font-size: 12px; color: #c9d6ff; background: #1a2647; border: 1px solid var(--line);
+    border-radius: 999px; padding: 5px 10px; cursor: pointer;
+  }
+  .chip:hover { border-color: var(--accent); }
+  .input-row { display: flex; gap: 10px; }
+  textarea {
+    flex: 1; resize: none; height: 46px; max-height: 120px;
+    background: #0e1529; color: var(--text); border: 1px solid var(--line);
+    border-radius: 10px; padding: 11px 12px; font-size: 14px; font-family: inherit; outline: none;
+  }
+  textarea:focus { border-color: var(--accent); }
+  .send {
+    border: none; border-radius: 10px; padding: 0 18px; font-weight: 700; font-size: 14px; cursor: pointer;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #08101f;
+  }
+  .send:disabled { opacity: 0.45; cursor: default; }
+
+  /* ---------- 协作区 ---------- */
+  .sup-card {
+    border: 1px solid #2c3d6b; background: linear-gradient(180deg, #172447, #131c36);
+    border-radius: 12px; padding: 12px 14px; margin-bottom: 12px;
+  }
+  .sup-title { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; }
+  .sup-text { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.6; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; font-weight: 600; }
+  .badge.run { background: #1f3566; color: #8fb4ff; }
+  .badge.done { background: #143a2c; color: var(--ok); }
+  .badge.wait { background: #3a2c12; color: var(--warn); }
+  .badge.err { background: #3d1820; color: var(--danger); }
+
+  .tree { display: flex; flex-direction: column; gap: 10px; position: relative; padding-left: 18px; }
+  .tree::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 14px; width: 1px; background: var(--line); }
+  .agent-card {
+    position: relative; border: 1px solid var(--line); background: var(--panel-2);
+    border-radius: 12px; padding: 11px 13px;
+  }
+  .agent-card::before {
+    content: ""; position: absolute; left: -17px; top: 18px; width: 12px; height: 1px; background: var(--line);
+  }
+  .agent-card.running { border-color: #3d5aa8; box-shadow: 0 0 0 3px rgba(91, 140, 255, 0.08); }
+  .agent-card.done { border-color: #235c45; }
+  .agent-card.waiting { border-color: #6b5520; }
+  .agent-card.error { border-color: #6a3340; }
+  .agent-head { display: flex; align-items: center; gap: 8px; }
+  .agent-head .name { font-size: 13px; font-weight: 700; }
+  .agent-head .badge { margin-left: auto; }
+  .agent-instr { font-size: 12px; color: var(--muted); margin-top: 4px; line-height: 1.5; }
+  .tools { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .tool { font-size: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; padding: 3px 8px; border-radius: 6px; background: #0f1730; border: 1px solid var(--line); color: #9fb4e8; }
+  .tool.done { border-color: #235c45; color: #8fe3bd; }
+  .thinking { font-size: 12px; color: #8fb4ff; margin-top: 8px; }
+  .summary { font-size: 12.5px; line-height: 1.65; margin-top: 8px; white-space: pre-wrap; color: #d6e0ff; border-top: 1px dashed var(--line); padding-top: 8px; }
+  .degraded { font-size: 11px; color: var(--warn); margin-left: 6px; }
+
+  .state-panel { margin-top: 16px; border-top: 1px solid var(--line); padding-top: 12px; }
+  .state-panel h5 { margin: 0 0 8px; font-size: 12px; color: var(--muted); font-weight: 600; letter-spacing: 0.04em; }
+  .product-row { display: flex; justify-content: space-between; font-size: 12.5px; padding: 4px 0; color: #c7d3f5; }
+  .product-row .price { font-family: ui-monospace, monospace; color: var(--accent-2); }
+  .audit { font-size: 12px; color: var(--muted); margin-top: 8px; line-height: 1.6; }
+  .audit b { color: var(--ok); font-weight: 600; }
+
+  .empty { color: var(--muted); font-size: 13px; text-align: center; margin-top: 60px; line-height: 1.8; }
+  .spinner {
+    width: 12px; height: 12px; border-radius: 50%;
+    border: 2px solid #3d5aa8; border-top-color: transparent;
+    display: inline-block; animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .panel-body::-webkit-scrollbar { width: 8px; }
+  .panel-body::-webkit-scrollbar-thumb { background: #24304f; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">茶</div>
+  <div>
+    <h1>商家运营 Agent · 父子协作 Demo</h1>
+    <div class="sub">Supervisor 拆任务 · 子 Agent 并发取数分析 · 写操作人工审批（参考 DeerFlow + LoopForge 思路）</div>
+  </div>
+  <div class="health" id="health"><span class="dot" id="healthDot"></span><span id="healthText">检查模型中…</span></div>
+</header>
+
+<main>
+  <!-- 左：对话 -->
+  <section class="panel">
+    <div class="panel-head"><b>对话</b><span>· 你的运营指令与最终报告</span></div>
+    <div class="panel-body" id="messages">
+      <div class="messages" id="messageList">
+        <div class="empty">向运营总管提一个问题，或点击下方示例开始。<br/>右侧会实时展示总管与各个子 Agent 的协作过程。</div>
+      </div>
+    </div>
+    <div class="composer">
+      <div class="presets">
+        <button class="chip" data-msg="最近三天转化率下滑得厉害，帮我诊断一下原因并给出优化建议">诊断转化下滑</button>
+        <button class="chip" data-msg="帮我看看最近投放渠道的 ROI，预算应该怎么调？">投放 ROI 分析</button>
+        <button class="chip" data-msg="把冷萃乌龙茶降价到 49 元，并说明理由">改价（走审批）</button>
+        <button class="chip" data-msg="最近转化下滑，帮我诊断原因，同时把冷萃乌龙茶降价到 49 元">诊断 + 改价</button>
+      </div>
+      <div class="input-row">
+        <textarea id="input" placeholder="例如：最近转化率下滑，帮我诊断原因并给出优化建议…"></textarea>
+        <button class="send" id="sendBtn">发送</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 右：协作过程 -->
+  <section class="panel">
+    <div class="panel-head"><b>协作过程</b><span>· 总管 → 子 Agent → 工具 → 审批</span></div>
+    <div class="panel-body" id="activity">
+      <div class="empty" id="activityEmpty">等待任务开始…<br/>这里会按事件流实时更新每个 Agent 的状态。</div>
+      <div id="treeWrap" style="display:none">
+        <div class="sup-card" id="supCard">
+          <div class="sup-title"><span>🧭</span><span>运营总管 Supervisor</span><span class="badge run" id="supBadge">待命</span></div>
+          <div class="sup-text" id="supText"></div>
+        </div>
+        <div class="tree" id="agentTree"></div>
+        <div class="state-panel">
+          <h5>店铺当前状态（写操作生效后会变化）</h5>
+          <div id="products"></div>
+          <div class="audit" id="audit"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const messageList = $("messageList");
+  const activity = $("activity");
+  const treeWrap = $("treeWrap");
+  const agentTree = $("agentTree");
+  const supBadge = $("supBadge");
+  const supText = $("supText");
+  const input = $("input");
+  const sendBtn = $("sendBtn");
+
+  let busy = false;
+  let cards = {};   // agentKey -> {el, badge, tools, thinking, summary}
+  let approvalEls = {};
+  let finalBody = null;
+  let finalTag = null;
+
+  // ---------- 工具函数 ----------
+  function scrollBottom() {
+    const box = messageList.parentElement;
+    box.scrollTop = box.scrollHeight;
+    activity.scrollTop = activity.scrollHeight;
+  }
+  function addMessage(cls, text) {
+    const empty = messageList.querySelector(".empty");
+    if (empty) empty.remove();
+    const el = document.createElement("div");
+    el.className = "msg " + cls;
+    el.textContent = text;
+    messageList.appendChild(el);
+    scrollBottom();
+    return el;
+  }
+  function addNode(tag, html) {
+    const el = document.createElement("div");
+    el.className = "msg bot";
+    el.innerHTML = html;
+    messageList.appendChild(el);
+    scrollBottom();
+    return el;
+  }
+  function setBadge(el, text, cls) {
+    el.textContent = text;
+    el.className = "badge " + cls;
+  }
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+  function refreshState() {
+    fetch("/api/snapshot").then(r => r.json()).then(snap => {
+      const box = $("products");
+      box.innerHTML = snap.products.map(p =>
+        `<div class="product-row"><span>${escapeHtml(p.name)} <span style="color:var(--muted)">· 库存 ${p.stock} · 评分 ${p.rating}</span></span><span class="price">¥${p.price}</span></div>`
+      ).join("");
+      const audit = $("audit");
+      if (snap.audit_log.length) {
+        audit.innerHTML = "审计日志：" + snap.audit_log.map(a =>
+          `<div><b>✓</b> ${escapeHtml(a.product_name)} ¥${a.old_price} → ¥${a.new_price}（${escapeHtml(a.reason)}）</div>`
+        ).join("");
+      } else {
+        audit.textContent = "审计日志：暂无写操作";
+      }
+    }).catch(() => {});
+  }
+  function refreshHealth() {
+    fetch("/api/health").then(r => r.json()).then(h => {
+      $("healthDot").className = "dot" + (h.llm_available ? "" : " bad");
+      $("healthText").textContent = h.llm_available
+        ? `模型 ${h.model} · 就绪`
+        : `模型 ${h.model} · 降级模式`;
+    }).catch(() => {
+      $("healthDot").className = "dot bad";
+      $("healthText").textContent = "后端未连接";
+    });
+  }
+
+  // ---------- 协作面板 ----------
+  function resetActivity() {
+    cards = {};
+    approvalEls = {};
+    finalBody = null;
+    finalTag = null;
+    $("activityEmpty").style.display = "none";
+    treeWrap.style.display = "block";
+    agentTree.innerHTML = "";
+    setBadge(supBadge, "待命", "run");
+    supText.textContent = "";
+  }
+  function ensureCard(agent, title, instruction) {
+    if (cards[agent]) return cards[agent];
+    const el = document.createElement("div");
+    el.className = "agent-card";
+    el.innerHTML = `
+      <div class="agent-head">
+        <span class="name">${escapeHtml(title || agent)}</span>
+        <span class="badge run">排队中</span>
+      </div>
+      <div class="agent-instr">${escapeHtml(instruction || "")}</div>
+      <div class="tools"></div>
+      <div class="thinking" style="display:none"></div>
+      <div class="summary" style="display:none"></div>`;
+    agentTree.appendChild(el);
+    const c = {
+      el,
+      badge: el.querySelector(".badge"),
+      instr: el.querySelector(".agent-instr"),
+      tools: el.querySelector(".tools"),
+      thinking: el.querySelector(".thinking"),
+      summary: el.querySelector(".summary"),
+    };
+    cards[agent] = c;
+    return c;
+  }
+  function addToolChip(agent, tool, args, done) {
+    const c = cards[agent];
+    if (!c) return;
+    let chip = c.tools.querySelector(`[data-tool="${tool}"]`);
+    if (!chip) {
+      chip = document.createElement("span");
+      chip.className = "tool";
+      chip.dataset.tool = tool;
+      c.tools.appendChild(chip);
+    }
+    const argsText = args && Object.keys(args).length ? JSON.stringify(args) : "";
+    chip.textContent = `${done ? "✓" : "⏳"} ${tool}${argsText && !done ? "(" + argsText + ")" : ""}`;
+    if (done) chip.classList.add("done");
+  }
+
+  // ---------- 审批卡片 ----------
+  function renderApproval(ev) {
+    const empty = messageList.querySelector(".empty");
+    if (empty) empty.remove();
+    const el = document.createElement("div");
+    el.className = "approval";
+    el.innerHTML = `
+      <h4>⚠️ 写操作待审批</h4>
+      <p>${escapeHtml(ev.summary || "")}</p>
+      <p class="reason">理由：${escapeHtml(ev.reason || "（无）")} · 审批通过后才会真正调用写工具并写入审计日志</p>
+      <div class="actions">
+        <button class="approve">批准执行</button>
+        <button class="reject">拒绝</button>
+      </div>
+      <div class="state pending">等待人工确认…</div>`;
+    messageList.appendChild(el);
+    approvalEls[ev.approval_id] = el;
+    const stateEl = el.querySelector(".state");
+    const approveBtn = el.querySelector(".approve");
+    const rejectBtn = el.querySelector(".reject");
+
+    async function decide(approved) {
+      approveBtn.disabled = true;
+      rejectBtn.disabled = true;
+      const res = await fetch("/api/approve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approval_id: ev.approval_id, approved }),
+      }).then(r => r.json()).catch(() => ({ ok: false }));
+      if (res.ok) {
+        stateEl.className = "state pending";
+        stateEl.textContent = approved ? "已批准，正在执行…" : "已拒绝，正在通知执行 Agent…";
+      } else {
+        stateEl.className = "state rejected";
+        stateEl.textContent = "审批单已失效（可能已超时）";
+      }
+    }
+    approveBtn.onclick = () => decide(true);
+    rejectBtn.onclick = () => decide(false);
+    scrollBottom();
+  }
+  function settleApproval(approvalId, ok, text) {
+    const el = approvalEls[approvalId];
+    if (!el) return;
+    const stateEl = el.querySelector(".state");
+    stateEl.className = "state " + (ok ? "approved" : "rejected");
+    stateEl.textContent = text;
+    el.querySelectorAll("button").forEach(b => (b.disabled = true));
+  }
+
+  // ---------- 事件处理 ----------
+  function onEvent(ev) {
+    switch (ev.type) {
+      case "session":
+        resetActivity();
+        break;
+      case "notice":
+        addMessage("sys", ev.text);
+        break;
+      case "supervisor_start":
+        setBadge(supBadge, "拆解中", "run");
+        supText.textContent = ev.text || "";
+        break;
+      case "plan": {
+        const list = ev.tasks || [];
+        supText.textContent = `已拆解为 ${list.length} 个子任务：` + list.map(t => t.title).join("、");
+        list.forEach(t => {
+          const c = ensureCard(t.agent, t.title, t.instruction);
+          setBadge(c.badge, "排队中", "run");
+        });
+        break;
+      }
+      case "agent_start": {
+        const c = ensureCard(ev.agent, ev.title, ev.instruction);
+        c.el.classList.add("running");
+        setBadge(c.badge, "执行中", "run");
+        if (!c.el.querySelector(".spinner")) {
+          const sp = document.createElement("span");
+          sp.className = "spinner";
+          c.badge.parentElement.insertBefore(sp, c.badge);
+        }
+        break;
+      }
+      case "agent_thinking": {
+        const c = cards[ev.agent];
+        if (!c) break;
+        c.thinking.style.display = "block";
+        c.thinking.textContent = "💭 " + ev.text;
+        break;
+      }
+      case "tool_call":
+        addToolChip(ev.agent, ev.tool, ev.args, false);
+        break;
+      case "tool_result":
+        addToolChip(ev.agent, ev.tool, null, true);
+        break;
+      case "approval_required": {
+        renderApproval(ev);
+        const c = cards["executor"];
+        if (c) {
+          c.el.classList.remove("running");
+          c.el.classList.add("waiting");
+          setBadge(c.badge, "等待审批", "wait");
+          const sp = c.el.querySelector(".spinner");
+          if (sp) sp.remove();
+        }
+        break;
+      }
+      case "agent_approved":
+        settleApproval(ev.approval_id, true, "已批准，执行 Agent 正在调用写工具…");
+        break;
+      case "action_rejected":
+        settleApproval(ev.approval_id || "", false, ev.reason === "timeout" ? "审批超时，已自动取消" : "已拒绝，未做任何修改");
+        break;
+      case "agent_done": {
+        const c = ensureCard(ev.agent, ev.title, "");
+        c.el.classList.remove("running", "waiting");
+        c.el.classList.add(ev.status === "error" ? "error" : "done");
+        const sp = c.el.querySelector(".spinner");
+        if (sp) sp.remove();
+        const cls = ev.status === "error" ? "err" : (ev.status === "rejected" || ev.status === "timeout" ? "wait" : "done");
+        const label = ev.status === "error" ? "失败" : (ev.status === "rejected" ? "已拒绝" : ev.status === "timeout" ? "已超时" : "完成");
+        setBadge(c.badge, label, cls);
+        if (ev.agent === "executor") {
+          document.querySelectorAll(".approval .state.pending").forEach(el => {
+            el.className = "state approved";
+            el.textContent = ev.status === "done" ? "已批准并执行完成 ✓" : (ev.status === "rejected" ? "已拒绝，未做任何修改" : "审批结束");
+          });
+        }
+        if (ev.summary) {
+          c.summary.style.display = "block";
+          c.summary.innerHTML = escapeHtml(ev.summary) + (ev.degraded ? `<span class="degraded">（规则摘要）</span>` : "");
+        }
+        break;
+      }
+      case "supervisor_synthesis_start":
+        setBadge(supBadge, "汇总中", "run");
+        supText.textContent = ev.text || "";
+        break;
+      case "final_start": {
+        const el = document.createElement("div");
+        el.className = "msg bot";
+        el.innerHTML = `<span class="tag">🧭 运营总管 · 最终报告（模型流式输出中…）</span><span class="final-body"></span>`;
+        messageList.appendChild(el);
+        finalBody = el.querySelector(".final-body");
+        finalTag = el.querySelector(".tag");
+        scrollBottom();
+        break;
+      }
+      case "final_delta":
+        if (finalBody) {
+          finalBody.textContent += ev.text;
+          scrollBottom();
+        }
+        break;
+      case "final": {
+        setBadge(supBadge, "完成", "done");
+        if (finalBody) {
+          finalBody.textContent = ev.content;
+          finalTag.textContent = `🧭 运营总管 · 最终报告${ev.degraded ? "（规则降级）" : ""}`;
+          finalBody = null; finalTag = null;
+          scrollBottom();
+        } else {
+          addNode("bot", `<span class="tag">🧭 运营总管 · 最终报告${ev.degraded ? "（规则降级）" : ""}</span>${escapeHtml(ev.content)}`);
+        }
+        break;
+      }
+      case "done":
+        busy = false;
+        sendBtn.disabled = false;
+        refreshState();
+        refreshHealth();
+        break;
+      case "error":
+        addMessage("sys", "出错：" + ev.message);
+        break;
+    }
+  }
+
+  // ---------- 发送 & SSE 读取 ----------
+  async function send(text) {
+    text = (text || "").trim();
+    if (!text || busy) return;
+    busy = true;
+    sendBtn.disabled = true;
+    addMessage("user", text);
+    input.value = "";
+
+    try {
+      const resp = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: text }),
+      });
+      if (!resp.ok || !resp.body) {
+        throw new Error("请求失败：" + resp.status);
+      }
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder("utf-8");
+      let buf = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let idx;
+        while ((idx = buf.indexOf("\n\n")) >= 0) {
+          const frame = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          for (const line of frame.split("\n")) {
+            if (!line.startsWith("data:")) continue;
+            const raw = line.slice(5).trim();
+            if (!raw) continue;
+            try { onEvent(JSON.parse(raw)); } catch (e) { console.warn("bad event", raw, e); }
+          }
+        }
+      }
+    } catch (e) {
+      addMessage("sys", "连接失败：" + e.message);
+    } finally {
+      if (busy) {
+        busy = false;
+        sendBtn.disabled = false;
+      }
+    }
+  }
+
+  // ---------- 绑定事件 ----------
+  sendBtn.onclick = () => send(input.value);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      send(input.value);
+    }
+  });
+  document.querySelectorAll(".chip").forEach(ch => {
+    ch.onclick = () => send(ch.dataset.msg);
+  });
+
+  refreshHealth();
+  refreshState();
+})();
+</script>
+</body>
+</html>
