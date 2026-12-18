@@ -1,0 +1,11 @@
+.git
+.gitignore
+*.db
+*.db-*
+*.log
+__pycache__
+*.pyc
+.pytest_cache
+.venv
+evals/__pycache__
+tests/__pycache__

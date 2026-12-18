@@ -1,0 +1,16 @@
+# Render Blueprint：零依赖 Python 服务 + 规则降级模式（无需 Ollama）
+# 部署后在 Render 控制台把服务 URL 填到 README 的在线 Demo 位置即可
+services:
+  - type: web
+    name: merchant-ops-agent
+    runtime: python
+    plan: free
+    buildCommand: "python3 -m py_compile server.py agents.py data.py persistence.py"
+    startCommand: "python3 server.py --host 0.0.0.0 --port $PORT"
+    envVars:
+      - key: LLM_DISABLED
+        value: "1"
+      - key: MOPS_DB
+        value: /tmp/merchant_ops.db
+      - key: PYTHON_VERSION
+        value: 3.9.6
