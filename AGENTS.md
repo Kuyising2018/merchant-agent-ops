@@ -18,7 +18,7 @@ LLM_DISABLED=1 python3 server.py
 # 语法检查
 python3 -m py_compile server.py agents.py data.py persistence.py
 
-# 后端测试（28 个，unittest，不依赖 pytest/网络）
+# 后端测试（29 个，unittest，不依赖 pytest/网络）
 python3 -m unittest discover -s tests -v
 
 # 离线评测集（16 条）

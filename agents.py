@@ -228,6 +228,8 @@ def stream_llm(messages, max_tokens, temperature, on_delta, stats=None):
                 if delta:
                     chunks.append(delta)
                     on_delta(delta)
+    except Cancelled:
+        raise  # 用户主动停止不是模型故障，不能触发熔断
     except Exception as exc:
         _mark_down()
         raise RuntimeError("LLM 流式调用失败: %s" % exc)

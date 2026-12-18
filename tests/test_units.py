@@ -494,5 +494,36 @@ class ToolLoopMockTest(BaseCase):
         self.assertEqual(ctx.stats.tool_calls, 2)
 
 
+class StreamCancelTest(BaseCase):
+    def test_cancel_during_stream_does_not_trip_circuit_breaker(self):
+        """用户点停止时 on_delta 抛 Cancelled，不能被当成模型故障触发 90 秒熔断。"""
+        import urllib.request
+        from unittest import mock
+
+        lines = [
+            b'data: {"choices":[{"delta":{"content":"a"}}]}\n',
+            b'data: {"choices":[{"delta":{"content":"b"}}]}\n',
+        ]
+
+        class FakeResp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+            def __iter__(self):
+                return iter(lines)
+
+        def on_delta(delta):
+            raise agents.Cancelled()
+
+        agents._LLM_DOWN_UNTIL = 0.0
+        with mock.patch.object(urllib.request, "urlopen", return_value=FakeResp()):
+            with self.assertRaises(agents.Cancelled):
+                agents.stream_llm([{"role": "user", "content": "hi"}], 50, 0.2, on_delta)
+        self.assertEqual(agents._LLM_DOWN_UNTIL, 0.0)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

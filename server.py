@@ -232,18 +232,21 @@ class Handler(BaseHTTPRequestHandler):
         state = {"client_closed": False, "final_content": None}
 
         def emit(event):
-            """事件先落库（获得会话内递增 seq），尽力推给客户端；客户端断开也继续跑完并落库，便于刷新后恢复。"""
+            """事件先落库（获得会话内递增 seq），再在同一把锁内写出，保证帧顺序与 seq 一致；客户端断开也继续跑完并落库，便于刷新后恢复。"""
             if event.get("type") == "final":
                 state["final_content"] = event.get("content") or ""
-            try:
-                saved = persistence.append_event(session_id, event)
-            except Exception as exc:
-                print("[persist] 事件落库失败: %r" % exc, file=sys.stderr)
-                saved = dict(event)
-                saved.setdefault("seq", 0)
-            payload = "id: %s\ndata: %s\n\n" % (saved.get("seq"), json.dumps(saved, ensure_ascii=False))
             with write_lock:
+                try:
+                    saved = persistence.append_event(session_id, event)
+                except Exception as exc:
+                    print("[persist] 事件落库失败: %r" % exc, file=sys.stderr)
+                    saved = dict(event)
+                    saved.setdefault("seq", 0)
                 if not state["client_closed"]:
+                    payload = "id: %s\ndata: %s\n\n" % (
+                        saved.get("seq"),
+                        json.dumps(saved, ensure_ascii=False),
+                    )
                     try:
                         self.wfile.write(payload.encode("utf-8"))
                         self.wfile.flush()
